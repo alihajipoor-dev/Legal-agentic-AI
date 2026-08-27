@@ -1,0 +1,206 @@
+PROJECT RUNNING INSTRUCTIONS
+============================
+
+This guide explains how to run the local Python, FastAPI, Inngest, Qdrant,
+OpenAI-compatible, and LlamaIndex components.
+
+Qdrant is required for all retrieval-augmented behavior. If Qdrant or embedding
+retrieval fails, the query workflow returns structured JSON with
+status="retrieval_failed". The agent does not generate an answer from model
+memory when retrieval has failed.
+
+Prerequisites
+-------------
+
+- Python matching the version in .python-version or pyproject.toml
+- A Python virtual environment
+- Docker and Docker Compose for Qdrant
+- Node.js and npx for the Inngest CLI
+- Access to the OpenAI-compatible endpoints configured by the application
+
+Set up the Python environment
+-----------------------------
+
+Run these commands from the repository root:
+
+    source .venv/bin/activate
+
+If the virtual environment does not exist, install the dependencies declared in
+pyproject.toml using the project's environment manager.
+
+Environment variables
+---------------------
+
+Set at least the following variable in the root .env file:
+
+    OPENAI_API_KEY=your-real-provider-key
+
+Notes:
+
+- Never commit a real API key to Git, logs, Docker images, or public files.
+- Embeddings use text-embedding-3-large with vector dimension 3072.
+- The embedding and answer workflows use the OpenAI-compatible endpoints
+  configured in app/infrastructure/openai/embeddings.py and
+  app/services/answer_service.py.
+- Verify the ownership, access controls, and data-processing policy of any
+  custom OpenAI-compatible endpoint before sending project data.
+- Qdrant is expected at http://localhost:6333 by default.
+- The Inngest CLI must be connected to the FastAPI Inngest endpoint.
+
+Recommended startup order
+-------------------------
+
+Terminal 1: Start Qdrant
+
+    docker compose -f qdrant_storage/docker-compose.yml up -d
+
+Check Qdrant:
+
+    curl http://127.0.0.1:6333/collections
+
+Terminal 2: Start FastAPI
+
+    source .venv/bin/activate
+    uvicorn app.api.inngest_app:app --host 127.0.0.1 --port 8000 --reload
+
+FastAPI should be available at:
+
+    http://127.0.0.1:8000
+
+The Inngest endpoint is:
+
+    http://127.0.0.1:8000/api/inngest
+
+Terminal 3: Start the Inngest CLI
+
+    npx inngest-cli@latest dev -u http://127.0.0.1:8000/api/inngest --no-dicovery
+
+If a compatible CLI version is already installed, this may also be used:
+
+    npx inngest-cli dev -u http://127.0.0.1:8000/api/inngest
+
+PDF ingestion workflow
+----------------------
+
+1. Start Qdrant.
+2. Start FastAPI.
+3. Start the Inngest CLI.
+4. Send the `rag/inngest_pdf` event from the Inngest dashboard or another
+   trusted event sender.
+5. The event must include `pdf_path` and may include `source_id`:
+
+    {
+      "pdf_path": "/approved/path/document.pdf",
+      "source_id": "document-1"
+    }
+
+6. The Inngest function reads the PDF with LlamaIndex, splits it into chunks,
+   generates embeddings, and stores vectors and chunk text in the Qdrant
+   collection named `docs`.
+
+Query workflow
+--------------
+
+Send the `rag/query_pdf_ai` event with data such as:
+
+    {
+      "question": "Ask a question about the ingested document",
+      "top_k": 5
+    }
+
+The query workflow performs these steps:
+
+1. Embed the question with the configured OpenAI-compatible embedding service.
+2. Search the Qdrant `docs` collection.
+3. Pass the retrieved context and sources into the answer-generation step.
+4. Request only structured JSON with `language` set to `fa`.
+5. Require human-readable claim text to be in Persian.
+6. Return `status="answered"` only when valid retrieved context is available and
+   the structured output passes validation.
+7. Return `status="insufficient_evidence"` when the retrieved context is empty
+   or does not support an answer.
+8. Return `status="retrieval_failed"` when Qdrant or embedding retrieval fails.
+
+Example structured output
+-------------------------
+
+    {
+      "status": "answered",
+      "language": "fa",
+      "answer": [
+        {
+          "text": "A short Persian, evidence-grounded summary",
+          "sources": ["document-1"]
+        }
+      ],
+      "sources": ["document-1"],
+      "num_contexts": 1
+    }
+
+Runtime output must be valid structured JSON. Markdown, conversational
+commentary, text outside the JSON object, and answers that bypass Qdrant are not
+valid project output.
+
+Verification checklist
+----------------------
+
+- Check that Qdrant is running:
+
+    docker compose -f qdrant_storage/docker-compose.yml ps
+
+- Check the Qdrant API:
+
+    curl http://127.0.0.1:6333/collections
+
+- Confirm FastAPI starts without import errors.
+- Confirm the Inngest CLI connects to `/api/inngest`.
+- Ingest a valid PDF and confirm that the `docs` collection contains vectors.
+- Confirm a grounded query returns `status="answered"` only after retrieval.
+- Confirm an empty or unsupported context returns
+  `status="insufficient_evidence"`.
+- Stop Qdrant temporarily and confirm a query returns
+  `status="retrieval_failed"`.
+- Confirm every response contains `language: "fa"`.
+- Confirm human-readable claim text is Persian.
+- Confirm every response is valid JSON with no surrounding prose.
+
+Troubleshooting
+---------------
+
+Qdrant does not start:
+
+- Check Docker and Docker Compose status.
+- Check whether port 6333 is already in use.
+- Run:
+
+    curl http://127.0.0.1:6333/collections
+
+FastAPI reports an import error:
+
+- Run the command from the repository root.
+- Activate the Python virtual environment.
+- Install or synchronize the dependencies from pyproject.toml.
+
+The Inngest CLI does not receive events:
+
+- Start FastAPI before starting the Inngest CLI.
+- Confirm that the CLI URL points to:
+
+    http://127.0.0.1:8000/api/inngest
+
+- Check the FastAPI logs and the Inngest CLI dashboard.
+
+The query returns `retrieval_failed`:
+
+- Confirm that Qdrant is running.
+- Confirm that the `docs` collection is reachable.
+- Verify `OPENAI_API_KEY` and embedding endpoint access.
+- Ingest a PDF successfully before querying.
+
+The query returns `insufficient_evidence`:
+
+- Confirm that the PDF was ingested successfully.
+- Use a reasonable `top_k` value.
+- Ask a question related to the stored document content.
+
+No PDF encoding or decoding changes are required for this setup.

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Legal RAG Assistant</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <main class="container">
+      <header class="hero">
+        <p class="eyebrow">Legal RAG Assistant</p>
+        <h1>پرسش از اسناد حقوقی</h1>
+        <p class="subtitle">پاسخ‌ها با بازیابی از Qdrant تولید می‌شوند.</p>
+      </header>
+
+      <form id="query-form" class="query-card">
+        <label for="question">سؤال خود را وارد کنید</label>
+        <textarea id="question" name="question" rows="5" required
+          placeholder="برای مثال: ماده ۴۶ درباره چه موضوعی است؟"></textarea>
+        <div class="controls">
+          <label for="top-k">تعداد زمینه‌ها</label>
+          <input id="top-k" name="top-k" type="number" min="1" max="10" value="5">
+          <button id="submit-button" type="submit">ارسال سؤال</button>
+        </div>
+      </form>
+
+      <section id="state" class="state" aria-live="polite"></section>
+      <section id="answer-card" class="answer-card hidden">
+        <div class="status-row">
+          <span id="status-badge" class="badge"></span>
+          <span id="context-count" class="muted"></span>
+        </div>
+        <div id="answer-list"></div>
+        <div id="sources" class="sources"></div>
+      </section>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>
